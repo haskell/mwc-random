@@ -47,8 +47,9 @@ tested-with:
    || ==9.4.8
    || ==9.6.7
    || ==9.8.4
-   || ==9.10.2
+   || ==9.10.3
    || ==9.12.2
+   || ==9.14.2
 
 
 source-repository head
@@ -142,7 +143,7 @@ test-suite mwc-doctests
   build-depends:
             base       -any
           , mwc-random -any
-          , doctest    >=0.15 && <0.24
+          , doctest    >=0.15 && <0.26
             --
           , bytestring
           , primitive
