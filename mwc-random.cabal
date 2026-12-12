@@ -116,7 +116,10 @@ test-suite mwc-prop-tests
   default-language: Haskell2010
   ghc-options:
     -Wall -threaded -rtsopts
-
+  other-modules:
+    TST.Utils
+    TST.MWC
+    TST.Distr
   build-depends: base
                , mwc-random
                , QuickCheck                 >=2.2
