@@ -34,6 +34,9 @@ tests g0 = testGroup "Distributions"
     , testProperty "mean and variance" $ prop_poissonMeanAndVar
     , testProperty "PMF" $ prop_Poisson_PMF
     ]
+  , testGroup "geometric"
+    [ testProperty "PMF" $ prop_geometric_PMF
+    ]
   , testGroup "binomial"
     [ testProperty "PMF"           $ prop_binomial_PMF
     , testProperty "beta-binomial" $ prop_betaBinomialMean
@@ -112,7 +115,7 @@ prop_poissonMeanAndVar = property $ do
 
 -- Likelihood ratio test for Poisson distribution. We build histogram
 -- by moving all values >λ+2σ into overflow bin.
-prop_Poisson_PMF :: CtxStatTest =>  Property
+prop_Poisson_PMF :: CtxStatTest => Property
 prop_Poisson_PMF = property $ do
   lam  <- choose (0, 100.0)                     -- Poisson rate
   let max_n = ceiling $ lam + 2 * sqrt lam -- Maximum histogram bin
@@ -123,6 +126,25 @@ prop_Poisson_PMF = property $ do
           (\case
               k | k == max_n -> logComlCdfPoisson lam k
                 | otherwise  -> logProbPoisson    lam k
+          )
+
+
+
+----------------------------------------------------------------
+-- Geometric
+----------------------------------------------------------------
+
+prop_geometric_PMF :: CtxStatTest => Property
+prop_geometric_PMF = property $ do
+  p <- choose (1e-2, 0.99)
+  let max_n = ceiling $ 1/p + 2 * sqrt(1-p)/p
+  pure $ counterexample ("p = " ++ show p)
+       $ chi2test
+          (max_n + 1)
+          (fmap (min max_n) . geometric0 p)
+          (\case
+              k | k == max_n -> log1p (-p) * (fromIntegral k)
+                | otherwise  -> log p + log1p (-p) * (fromIntegral k)
           )
 
 
@@ -241,7 +263,7 @@ prop_ChiSquare = property $ do
 chi2test :: (CtxStatTest) 
          => Int               -- N of bins
          -> (GenIO -> IO Int) -- Generator
-         -> (Int -> Double)   -- bin probability
+         -> (Int -> Double)   -- bin log-probability
          -> Property
 chi2test n_bin gen logPMF = property $ do
   seed <- arbitrary
