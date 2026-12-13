@@ -1,6 +1,8 @@
-{-# LANGUAGE ImplicitParams #-}
-{-# LANGUAGE LambdaCase     #-}
-{-# LANGUAGE ViewPatterns   #-}
+{-# LANGUAGE FlexibleContexts #-}
+{-# LANGUAGE ImplicitParams   #-}
+{-# LANGUAGE LambdaCase       #-}
+{-# LANGUAGE RankNTypes       #-}
+{-# LANGUAGE ViewPatterns     #-}
 -- |
 module TST.Distr (tests) where
 
@@ -47,13 +49,11 @@ tests g0 = testGroup "Distributions"
 -- Exponential
 ----------------------------------------------------------------
 
--- Check that we don't produce negative zero at both probability endpoints
 exponentialEndpoint :: IO ()
-exponentialEndpoint = do
-  x1 <- exponential 1 (ConstGen maxBound)
-  assertBool "Nonnegative 1" $ strictlyNonnegative x1
-  x2 <- exponential 1 (ConstGen 0)
-  assertBool "Nonnegative 2" $ strictlyNonnegative x2
+exponentialEndpoint = propertyAtEndpoints (exponential 1)
+  (\x -> strictlyNonnegative x
+      && not (isInfinite x))
+
 
 
 ----------------------------------------------------------------
@@ -266,12 +266,33 @@ andersonDarlingPValue :: Double -> PValue
 andersonDarlingPValue x
   = PValue $ sqrt (3 / pi) * exp( -x) / sqrt x
 
+
+-- Check that generated value satisfy property at maximum and minimum
+-- values produced by generator. Suitable for generators using
+-- inversion method.
+propertyAtEndpoints
+  :: (forall g. StatefulGen g IO => g -> IO a) -- Generator
+  -> (a -> Bool)                               -- Property
+  -> IO ()
+propertyAtEndpoints gen prop = do
+  do x <- gen (ConstGen 0)
+     assertBool ("n=0") (prop x)
+  do x <- gen (ConstGen maxBound)
+     assertBool ("n=maxBound") (prop x)
+
+
+
 strictlyNonnegative :: Double -> Bool
 strictlyNonnegative x
   | isNegativeZero x = False
   | otherwise        = x >= 0
 
--- Logarithm of probability for binomial distribution
+
+
+----------------------------------------------------------------
+-- Distribution parameters
+----------------------------------------------------------------
+
 logProbBinomial :: Int -> Double -> Int -> Double
 logProbBinomial n p k
   = logChoose n k + log p * k' + log1p (-p) * nk'
@@ -285,12 +306,10 @@ logProbPoisson lam i = log lam * fromIntegral i - logFactorial i - lam
 logComlCdfPoisson :: Double -> Int -> Double
 logComlCdfPoisson lam i = log $ incompleteGamma (fromIntegral (i :: Int)) lam
 
-
 cumulativeChi2 :: Int -> Double -> Double
 cumulativeChi2 (fromIntegral -> ndf) x
   | x <= 0    = 0
   | otherwise = incompleteGamma (ndf/2) (x/2)
-
 
 cumulativeStudentT :: Double -> Double -> Double
 cumulativeStudentT ndf x
