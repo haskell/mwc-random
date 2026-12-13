@@ -24,7 +24,8 @@ import System.Random.MWC.Distributions
 tests :: (CtxStatTest) => GenIO -> TestTree
 tests g0 = testGroup "Distributions"
   [ testGroup "exponential"
-    [ testCase "endpoints" exponentialEndpoint
+    [ testProperty "PDF" prop_Exponential
+    , testCase "endpoints" exponentialEndpoint
     ]
   , testGroup "poisson"
     [ testCase "lambda=0" $ do
@@ -54,6 +55,14 @@ exponentialEndpoint = propertyAtEndpoints (exponential 1)
   (\x -> strictlyNonnegative x
       && not (isInfinite x))
 
+prop_Exponential :: CtxStatTest => Property
+prop_Exponential = property $ do
+  k <- choose (0.01, 100)
+  pure $ counterexample ("k = " ++ show k)
+       $ andersonDarling
+           (exponential k)
+           (\x -> log $ negate $ expm1 (-k * x))
+           (\x -> -k * x)
 
 
 ----------------------------------------------------------------
