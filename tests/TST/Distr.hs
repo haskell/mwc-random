@@ -44,6 +44,9 @@ tests g0 = testGroup "Distributions"
   , testGroup "StudentT"
     [ testProperty "PDF" $ prop_Student
     ]
+  , testGroup "gamma"
+    [ testProperty "CDF" $ prop_Gamma
+    ]
   ]
 
 ----------------------------------------------------------------
@@ -196,6 +199,22 @@ prop_Student = property $ do
            (tStudent df)
            (log . cumulativeStudentT      df)
            (log . complCumulativeStudentT df)
+
+
+----------------------------------------------------------------
+-- Gamma
+----------------------------------------------------------------
+
+prop_Gamma :: CtxStatTest => Property
+prop_Gamma = property $ do
+  shape <- choose (0.1, 100)
+  theta <- choose (0.1, 100)
+  pure $ counterexample ("shape = " ++ show shape)
+       $ counterexample ("scale = " ++ show theta)
+       $ andersonDarling
+           (gamma shape theta)
+           (\x -> log   $ incompleteGamma shape (x / theta))
+           (\x -> log1p $ negate $ incompleteGamma shape (x / theta))
 
 
 ----------------------------------------------------------------
