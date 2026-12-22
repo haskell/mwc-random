@@ -47,6 +47,9 @@ tests g0 = testGroup "Distributions"
   , testGroup "gamma"
     [ testProperty "CDF" $ prop_Gamma
     ]
+  , testGroup "chiSquare"
+    [ testProperty "CDF" $ prop_ChiSquare
+    ]
   ]
 
 ----------------------------------------------------------------
@@ -215,6 +218,20 @@ prop_Gamma = property $ do
            (gamma shape theta)
            (\x -> log   $ incompleteGamma shape (x / theta))
            (\x -> log1p $ negate $ incompleteGamma shape (x / theta))
+
+
+----------------------------------------------------------------
+-- Chi-square
+----------------------------------------------------------------
+
+prop_ChiSquare :: CtxStatTest => Property
+prop_ChiSquare = property $ do
+  ndf <- choose (1, 100)
+  pure $ counterexample ("ndf = " ++ show ndf)
+       $ andersonDarling
+           (chiSquare ndf)
+           (\x -> log   $ incompleteGamma (fromIntegral ndf / 2) (x / 2))
+           (\x -> log1p $ negate $ incompleteGamma (fromIntegral ndf / 2) (x / 2))
 
 
 ----------------------------------------------------------------
