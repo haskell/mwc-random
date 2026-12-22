@@ -168,7 +168,10 @@ gamma :: (StatefulGen g m)
       -> m Double
 {-# INLINE gamma #-}
 gamma a b gen
-  | a <= 0    = pkgError "gamma" "negative alpha parameter"
+  | not (a > 0) || isInfinite a
+  = pkgError "gamma" $ "shape parameter must be positive, got " ++ show a
+  | not (b > 0) || isInfinite b
+  = pkgError "gamma" $ "scale parameter must be positive, got " ++ show b
   | otherwise = mainloop
     where
       mainloop = do
