@@ -1,6 +1,8 @@
-{-# LANGUAGE ImplicitParams #-}
-{-# LANGUAGE LambdaCase     #-}
-{-# LANGUAGE ViewPatterns   #-}
+{-# LANGUAGE FlexibleContexts #-}
+{-# LANGUAGE ImplicitParams   #-}
+{-# LANGUAGE LambdaCase       #-}
+{-# LANGUAGE RankNTypes       #-}
+{-# LANGUAGE ViewPatterns     #-}
 -- |
 module TST.Distr (tests) where
 
@@ -11,7 +13,7 @@ import qualified Data.Vector.Unboxed.Mutable as MVU
 import Test.Tasty
 import Test.Tasty.HUnit
 import Test.Tasty.QuickCheck
-import Numeric.SpecFunctions (invErfc,incompleteGamma,incompleteBeta,logFactorial,logChoose,log1p,expm1)
+import Numeric.SpecFunctions (erfc,invErfc,incompleteGamma,incompleteBeta,logFactorial,logChoose,log1p,expm1)
 
 import TST.Utils
 import System.Random.Stateful
@@ -22,7 +24,8 @@ import System.Random.MWC.Distributions
 tests :: (CtxStatTest) => GenIO -> TestTree
 tests g0 = testGroup "Distributions"
   [ testGroup "exponential"
-    [ testCase "endpoints" exponentialEndpoint
+    [ testProperty "PDF" prop_Exponential
+    , testCase "endpoints" exponentialEndpoint
     ]
   , testGroup "poisson"
     [ testCase "lambda=0" $ do
@@ -31,9 +34,15 @@ tests g0 = testGroup "Distributions"
     , testProperty "mean and variance" $ prop_poissonMeanAndVar
     , testProperty "PMF" $ prop_Poisson_PMF
     ]
+  , testGroup "geometric"
+    [ testProperty "PMF" $ prop_geometric_PMF
+    ]
   , testGroup "binomial"
     [ testProperty "PMF"           $ prop_binomial_PMF
     , testProperty "beta-binomial" $ prop_betaBinomialMean
+    ]
+  , testGroup "beta"
+    [ testProperty "CDF" $ prop_Beta
     ]
   , testGroup "Weibull"
     [ testProperty "PDF" $ prop_Weibull
@@ -41,19 +50,35 @@ tests g0 = testGroup "Distributions"
   , testGroup "StudentT"
     [ testProperty "PDF" $ prop_Student
     ]
+  , testGroup "gamma"
+    [ testProperty "CDF" $ prop_Gamma
+    ]
+  , testGroup "chiSquare"
+    [ testProperty "CDF" $ prop_ChiSquare
+    ]
+  , testGroup "normal"
+    [ testProperty "standard" $ prop_Standard
+    , testProperty "normal"   $ prop_Normal
+    ]
   ]
 
 ----------------------------------------------------------------
 -- Exponential
 ----------------------------------------------------------------
 
--- Check that we don't produce negative zero at both probability endpoints
 exponentialEndpoint :: IO ()
-exponentialEndpoint = do
-  x1 <- exponential 1 (ConstGen maxBound)
-  assertBool "Nonnegative 1" $ strictlyNonnegative x1
-  x2 <- exponential 1 (ConstGen 0)
-  assertBool "Nonnegative 2" $ strictlyNonnegative x2
+exponentialEndpoint = propertyAtEndpoints (exponential 1)
+  (\x -> strictlyNonnegative x
+      && not (isInfinite x))
+
+prop_Exponential :: CtxStatTest => Property
+prop_Exponential = property $ do
+  k <- choose (0.01, 100)
+  pure $ counterexample ("k = " ++ show k)
+       $ andersonDarling
+           (exponential k)
+           (\x -> log $ negate $ expm1 (-k * x))
+           (\x -> -k * x)
 
 
 ----------------------------------------------------------------
@@ -97,7 +122,7 @@ prop_poissonMeanAndVar = property $ do
 
 -- Likelihood ratio test for Poisson distribution. We build histogram
 -- by moving all values >λ+2σ into overflow bin.
-prop_Poisson_PMF :: CtxStatTest =>  Property
+prop_Poisson_PMF :: CtxStatTest => Property
 prop_Poisson_PMF = property $ do
   lam  <- choose (0, 100.0)                     -- Poisson rate
   let max_n = ceiling $ lam + 2 * sqrt lam -- Maximum histogram bin
@@ -108,6 +133,25 @@ prop_Poisson_PMF = property $ do
           (\case
               k | k == max_n -> logComlCdfPoisson lam k
                 | otherwise  -> logProbPoisson    lam k
+          )
+
+
+
+----------------------------------------------------------------
+-- Geometric
+----------------------------------------------------------------
+
+prop_geometric_PMF :: CtxStatTest => Property
+prop_geometric_PMF = property $ do
+  p <- choose (1e-2, 0.99)
+  let max_n = ceiling $ 1/p + 2 * sqrt(1-p)/p
+  pure $ counterexample ("p = " ++ show p)
+       $ chi2test
+          (max_n + 1)
+          (fmap (min max_n) . geometric0 p)
+          (\case
+              k | k == max_n -> log1p (-p) * (fromIntegral k)
+                | otherwise  -> log p + log1p (-p) * (fromIntegral k)
           )
 
 
@@ -160,6 +204,24 @@ betaBinomial a b n g = do
 
 
 ----------------------------------------------------------------
+-- Beta
+----------------------------------------------------------------
+
+prop_Beta :: CtxStatTest => Property
+prop_Beta = property $ do
+  -- NOTE: We use relatively narrow range of parameter values to avoid
+  --       problems with incompleteBeta
+  alpha <- choose (0.5, 30)
+  beta_ <- choose (0.5, 30)
+  pure $ counterexample ("alpha = " ++ show alpha)
+       $ counterexample ("beta  = " ++ show beta_)
+       $ andersonDarling
+           (beta alpha beta_)
+           (\x -> log   $ incompleteBeta alpha beta_ x)
+           (\x -> log1p $ negate $ incompleteBeta alpha beta_ x)
+
+
+----------------------------------------------------------------
 -- Weibull
 ----------------------------------------------------------------
 
@@ -190,13 +252,67 @@ prop_Student = property $ do
 
 
 ----------------------------------------------------------------
+-- Gamma
+----------------------------------------------------------------
+
+prop_Gamma :: CtxStatTest => Property
+prop_Gamma = property $ do
+  shape <- choose (0.1, 100)
+  theta <- choose (0.1, 100)
+  pure $ counterexample ("shape = " ++ show shape)
+       $ counterexample ("scale = " ++ show theta)
+       $ andersonDarling
+           (gamma shape theta)
+           (\x -> log   $ incompleteGamma shape (x / theta))
+           (\x -> log1p $ negate $ incompleteGamma shape (x / theta))
+
+
+----------------------------------------------------------------
+-- Normal
+----------------------------------------------------------------
+
+prop_Standard :: CtxStatTest => Property
+prop_Standard =
+  andersonDarling
+    standard
+    logNormalCDF
+    (logNormalCDF . negate)
+
+prop_Normal :: CtxStatTest => Property
+prop_Normal = property $ do
+  mu    <- choose (-100, 100)
+  sigma <- choose (0.1, 100)
+  pure $ counterexample ("mean   = " ++ show mu)
+       $ counterexample ("stddev = " ++ show sigma)
+       $ andersonDarling
+           (normal mu sigma)
+           (logNormalCDF . (\x -> (x - mu) / sigma))
+           (logNormalCDF . (\x -> negate (x - mu) / sigma))
+
+
+
+----------------------------------------------------------------
+-- Chi-square
+----------------------------------------------------------------
+
+prop_ChiSquare :: CtxStatTest => Property
+prop_ChiSquare = property $ do
+  ndf <- choose (1, 100)
+  pure $ counterexample ("ndf = " ++ show ndf)
+       $ andersonDarling
+           (chiSquare ndf)
+           (\x -> log   $ incompleteGamma (fromIntegral ndf / 2) (x / 2))
+           (\x -> log1p $ negate $ incompleteGamma (fromIntegral ndf / 2) (x / 2))
+
+
+----------------------------------------------------------------
 -- Helpers
 ----------------------------------------------------------------
 
 chi2test :: (CtxStatTest) 
          => Int               -- N of bins
          -> (GenIO -> IO Int) -- Generator
-         -> (Int -> Double)   -- bin probability
+         -> (Int -> Double)   -- bin log-probability
          -> Property
 chi2test n_bin gen logPMF = property $ do
   seed <- arbitrary
@@ -266,12 +382,33 @@ andersonDarlingPValue :: Double -> PValue
 andersonDarlingPValue x
   = PValue $ sqrt (3 / pi) * exp( -x) / sqrt x
 
+
+-- Check that generated value satisfy property at maximum and minimum
+-- values produced by generator. Suitable for generators using
+-- inversion method.
+propertyAtEndpoints
+  :: (forall g. StatefulGen g IO => g -> IO a) -- Generator
+  -> (a -> Bool)                               -- Property
+  -> IO ()
+propertyAtEndpoints gen prop = do
+  do x <- gen (ConstGen 0)
+     assertBool ("n=0") (prop x)
+  do x <- gen (ConstGen maxBound)
+     assertBool ("n=maxBound") (prop x)
+
+
+
 strictlyNonnegative :: Double -> Bool
 strictlyNonnegative x
   | isNegativeZero x = False
   | otherwise        = x >= 0
 
--- Logarithm of probability for binomial distribution
+
+
+----------------------------------------------------------------
+-- Distribution parameters
+----------------------------------------------------------------
+
 logProbBinomial :: Int -> Double -> Int -> Double
 logProbBinomial n p k
   = logChoose n k + log p * k' + log1p (-p) * nk'
@@ -285,12 +422,10 @@ logProbPoisson lam i = log lam * fromIntegral i - logFactorial i - lam
 logComlCdfPoisson :: Double -> Int -> Double
 logComlCdfPoisson lam i = log $ incompleteGamma (fromIntegral (i :: Int)) lam
 
-
 cumulativeChi2 :: Int -> Double -> Double
 cumulativeChi2 (fromIntegral -> ndf) x
   | x <= 0    = 0
   | otherwise = incompleteGamma (ndf/2) (x/2)
-
 
 cumulativeStudentT :: Double -> Double -> Double
 cumulativeStudentT ndf x
@@ -305,6 +440,9 @@ complCumulativeStudentT ndf x
   | otherwise = 1 - 0.5 * ibeta
   where
     ibeta = incompleteBeta (0.5 * ndf) 0.5 (ndf / (ndf + x*x))
+
+logNormalCDF :: Double -> Double
+logNormalCDF x = log $ 0.5 * erfc (-x / sqrt 2)
 
 
 ----------------------------------------------------------------
