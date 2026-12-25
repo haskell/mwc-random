@@ -41,6 +41,9 @@ tests g0 = testGroup "Distributions"
     [ testProperty "PMF"           $ prop_binomial_PMF
     , testProperty "beta-binomial" $ prop_betaBinomialMean
     ]
+  , testGroup "beta"
+    [ testProperty "CDF" $ prop_Beta
+    ]
   , testGroup "Weibull"
     [ testProperty "PDF" $ prop_Weibull
     ]
@@ -198,6 +201,24 @@ betaBinomial :: StatefulGen g m =>
 betaBinomial a b n g = do
   p <- beta a b g
   binomial n p g
+
+
+----------------------------------------------------------------
+-- Beta
+----------------------------------------------------------------
+
+prop_Beta :: CtxStatTest => Property
+prop_Beta = property $ do
+  -- NOTE: We use relatively narrow range of parameter values to avoid
+  --       problems with incompleteBeta
+  alpha <- choose (0.5, 30)
+  beta_ <- choose (0.5, 30)
+  pure $ counterexample ("alpha = " ++ show alpha)
+       $ counterexample ("beta  = " ++ show beta_)
+       $ andersonDarling
+           (beta alpha beta_)
+           (\x -> log   $ incompleteBeta alpha beta_ x)
+           (\x -> log1p $ negate $ incompleteBeta alpha beta_ x)
 
 
 ----------------------------------------------------------------
