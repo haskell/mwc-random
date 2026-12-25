@@ -13,7 +13,7 @@ import qualified Data.Vector.Unboxed.Mutable as MVU
 import Test.Tasty
 import Test.Tasty.HUnit
 import Test.Tasty.QuickCheck
-import Numeric.SpecFunctions (invErfc,incompleteGamma,incompleteBeta,logFactorial,logChoose,log1p,expm1)
+import Numeric.SpecFunctions (erfc,invErfc,incompleteGamma,incompleteBeta,logFactorial,logChoose,log1p,expm1)
 
 import TST.Utils
 import System.Random.Stateful
@@ -52,6 +52,10 @@ tests g0 = testGroup "Distributions"
     ]
   , testGroup "chiSquare"
     [ testProperty "CDF" $ prop_ChiSquare
+    ]
+  , testGroup "normal"
+    [ testProperty "standard" $ prop_Standard
+    , testProperty "normal"   $ prop_Normal
     ]
   ]
 
@@ -243,6 +247,30 @@ prop_Gamma = property $ do
 
 
 ----------------------------------------------------------------
+-- Normal
+----------------------------------------------------------------
+
+prop_Standard :: CtxStatTest => Property
+prop_Standard =
+  andersonDarling
+    standard
+    logNormalCDF
+    (logNormalCDF . negate)
+
+prop_Normal :: CtxStatTest => Property
+prop_Normal = property $ do
+  mu    <- choose (-100, 100)
+  sigma <- choose (0.1, 100)
+  pure $ counterexample ("mean   = " ++ show mu)
+       $ counterexample ("stddev = " ++ show sigma)
+       $ andersonDarling
+           (normal mu sigma)
+           (logNormalCDF . (\x -> (x - mu) / sigma))
+           (logNormalCDF . (\x -> negate (x - mu) / sigma))
+
+
+
+----------------------------------------------------------------
 -- Chi-square
 ----------------------------------------------------------------
 
@@ -391,6 +419,9 @@ complCumulativeStudentT ndf x
   | otherwise = 1 - 0.5 * ibeta
   where
     ibeta = incompleteBeta (0.5 * ndf) 0.5 (ndf / (ndf + x*x))
+
+logNormalCDF :: Double -> Double
+logNormalCDF x = log $ 0.5 * erfc (-x / sqrt 2)
 
 
 ----------------------------------------------------------------
